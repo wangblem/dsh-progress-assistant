@@ -1,0 +1,62 @@
+{
+  "name": "dsh-progress-assistant",
+  "version": "0.1.0",
+  "description": "Adds optional progress check-ins and a small participation inbox to DeepSeek Harness sessions.",
+  "license": "MIT",
+  "author": "wangblem",
+  "homepage": "https://github.com/wangblem/dsh-progress-assistant#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wangblem/dsh-progress-assistant.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wangblem/dsh-progress-assistant/issues"
+  },
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "progress",
+    "workflow",
+    "participation"
+  ],
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.5"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "test": "node test/host.test.mjs",
+    "validate": "node scripts/check.mjs && node test/host.test.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "screenshots.json",
+    "assets",
+    "scripts",
+    "test"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}
