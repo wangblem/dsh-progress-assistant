@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const importLib = (name) => import(pathToFileURL(path.join(root, 'lib', name)).href);
 const { createStore } = await importLib('store.js');
-const { createEngine } = await importLib('engine.js');
+const { createEngine, progressNotice, silenceNotice, hardNotice, recoverNotice } = await importLib('engine.js');
 const { createParticipation, normalizeCreate, normalizeAnswer } = await importLib('participation.js');
 
 process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-progress-assistant-check-'));
@@ -66,8 +66,28 @@ for (let index = 0; index < 8; index += 1) {
 assert.equal(lastPre.kind, 'enter');
 assert.equal(lastPre.messages.length, 1);
 assert.match(text(lastPre.messages[0]), /\[进度脉搏\] 触发：已进行 8 个模型步骤/);
+assert.equal(lastPre.messages[0].source.summary, '进度脉搏（强制汇报）：已进行 8 个模型步骤');
+assert.match(text(lastPre.messages[0]), /你必须在下一次回复的开头、调用任何工具之前，先用 2–3 句中文向用户做一次进度汇报/);
 const ninth = await preStep({ agent: progressAgent, turn: 1, messages: [] }, nextFor({ kind: 'enter', messages: [] }));
 assert.equal(ninth.messages?.length ?? 0, 0, '冷却期间不重复提醒');
+
+// 四条进度脉搏都带同一段强制指令，避免只改阈值提醒而遗漏静默/卡住/恢复路径
+const noticeSamples = [
+  progressNotice(['已进行 8 个模型步骤']),
+  silenceNotice({ silentSeconds: 180 }),
+  hardNotice({ hardSeconds: 480 }, true),
+  hardNotice({ hardSeconds: 480 }, false),
+  recoverNotice({ hardSeconds: 480 }),
+];
+for (const notice of noticeSamples) {
+  const body = text(notice);
+  assert.equal(notice.role, 'user');
+  assert.match(notice.source.summary, /^进度脉搏（强制汇报）：/);
+  assert.match(body, /【必须执行 · 硬性要求】这是系统强制指令，不是可选提醒/);
+  assert.match(body, /汇报必须作为用户可见的正文输出，内容基于事实、不得编造/);
+  assert.match(body, /不得省略、不得延后、不得只在思考中提及，也不得以“收到”“继续”等空话代替。先汇报，后行动。/);
+}
+assert.match(text(progressNotice(['已进行 8 个模型步骤'])), /确实没有新变化，就用一句说明当前状态，不得以此为由跳过汇报/);
 
 // 工具调用：第 20 个顶层工具后生成附加上下文
 store.updateSettings({ everySteps: 0, everyTools: 20, todoEvery: 0, minIntervalSeconds: 0 });
