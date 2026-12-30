@@ -29,7 +29,7 @@ for (const image of images) {
   assert.ok(!path.isAbsolute(image) && !image.split(/[\\/]/).includes('..'), `unsafe screenshot path: ${image}`);
   assert.ok(fs.existsSync(path.join(root, image)), `screenshot is missing: ${image}`);
 }
-for (const file of ['index.js', 'client.js', 'lib/engine.js', 'lib/participation.js', 'lib/store.js', 'lib/util.js', 'scripts/check.mjs']) {
+for (const file of ['index.js', 'client.js', 'lib/engine.js', 'lib/participation.js', 'lib/store.js', 'lib/util.js', 'scripts/check.mjs', 'test/host.test.mjs']) {
   const checked = spawnSync(process.execPath, ['--check', path.join(root, file)], { encoding: 'utf8' });
   assert.equal(checked.status, 0, checked.stderr || `syntax check failed: ${file}`);
 }

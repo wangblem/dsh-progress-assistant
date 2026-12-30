@@ -1,6 +1,6 @@
 {
   "name": "dsh-progress-assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Adds optional progress check-ins and a small participation inbox to DeepSeek Harness sessions.",
   "license": "MIT",
   "author": "wangblem",
@@ -41,6 +41,7 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
+    "CHANGELOG.md",
     "screenshots.json",
     "assets",
     "scripts",

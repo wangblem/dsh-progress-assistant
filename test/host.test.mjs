@@ -51,7 +51,8 @@ function nextFor(value) {
 const store = createStore(ctx);
 assert.equal(store.getSettings().everySteps, 8);
 assert.equal(store.getSettings().autoRecover, false);
-createEngine(ctx, store);
+assert.equal(store.getSettings().guardReport, true);
+const engine = createEngine(ctx, store);
 createParticipation(ctx, store);
 assert.ok(tools.some((tool) => tool.name === 'request_participation'));
 assert.equal(routes[0].kind, 'prefix');
@@ -118,15 +119,158 @@ for (let index = 0; index < 20; index += 1) {
 }
 assert.equal(await preExecute({ agent: waitingAgent, name: 'read', callId: 'w-after' }, nextFor({ kind: 'accept' })).then((v) => v.kind), 'accept');
 
-// 静默提醒与一次自动恢复（时间通过状态注入，不实际等待）
-store.updateSettings({ everyTools: 0, silentSeconds: 1, hardSeconds: 1, autoRecover: true, minIntervalSeconds: 0 });
-const watchdogAgent = makeAgent('progress-4');
-const engine = { tick: null };
-const preStepForWatch = hooks.get('agent/pre-step')[0];
-await preStepForWatch({ agent: watchdogAgent, turn: 1, messages: [] }, nextFor({ kind: 'enter', messages: [] }));
-// engine 在 createEngine 时已经创建；通过模块导出的内部测试钩子不可直接拿到，这里复用 tick 副作用路径
-// 通过让 silence/hard 超时来触发：直接推进计时，然后调用 pre-step 不足以触发 tick，改由检查导出状态并非必要。
-// 为保持脚本轻量，这里只验证静默/恢复需要的“等待人类时抑制”已通过上面的测试，其余由真实会话观察。
+// 静默提醒与一次自动恢复（时间通过 Date.now 注入，不实际等待）
+const realNow = Date.now;
+let fakeNow = realNow();
+Date.now = () => fakeNow;
+try {
+  for (const [id, agent] of [['progress-1', progressAgent], ['progress-2', toolAgent], ['progress-3', waitingAgent]]) {
+    agent.status = 'idle';
+    const state = engine.getStateForTests(id);
+    if (state) {
+      state.running = false;
+      state.pendingReport = null;
+    }
+  }
+  store.updateSettings({
+    everySteps: 0, everyTools: 0, everyTurns: 0, todoEvery: 0, goalEvery: 0, workflowOn: false,
+    silentSeconds: 1, hardSeconds: 2, autoRecover: false, minIntervalSeconds: 0, guardReport: true,
+  });
+  const watchdogAgent = makeAgent('progress-4');
+  const preStepForWatch = hooks.get('agent/pre-step')[0];
+  fakeNow += 1000;
+  await preStepForWatch({ agent: watchdogAgent, turn: 1, messages: [] }, nextFor({ kind: 'enter', messages: [] }));
+  await engine.tick();
+  assert.equal(watchdogAgent.steers.length, 0, '刚有活动时不提醒');
+  fakeNow += 1100;
+  await engine.tick();
+  assert.equal(watchdogAgent.steers.length, 1, '静默时间到后发送软提醒');
+  assert.match(text(watchdogAgent.steers[0]), /已经约 1 秒没有新的可见进展/);
+  assert.match(text(watchdogAgent.steers[0]), /【必须执行 · 硬性要求】/);
+  fakeNow += 1100;
+  await engine.tick();
+  assert.equal(watchdogAgent.steers.length, 2, '卡住时间到后发送硬提醒');
+  assert.match(text(watchdogAgent.steers[1]), /任务可能卡住了/);
+  assert.match(text(watchdogAgent.steers[1]), /如果仍然无法推进，必须说明阻塞原因/);
+  assert.equal(watchdogAgent.cancels.length, 0, 'autoRecover 关闭时只提醒不中止');
+
+  watchdogAgent.status = 'idle';
+  const watchdogState = engine.getStateForTests('progress-4');
+  if (watchdogState) {
+    watchdogState.running = false;
+    watchdogState.pendingReport = null;
+  }
+  store.updateSettings({ autoRecover: true });
+  const autoAgent = makeAgent('progress-5');
+  const autoStart = fakeNow + 1000;
+  fakeNow = autoStart;
+  await preStepForWatch({
+    agent: autoAgent, turn: 1, messages: [{ role: 'user', source: { kind: 'user' } }],
+  }, nextFor({ kind: 'enter', messages: [] }));
+  fakeNow = autoStart + 1100;
+  await engine.tick();
+  assert.equal(autoAgent.steers.length, 1, '恢复前先发静默提醒');
+  assert.match(text(autoAgent.steers[0]), /已经约 1 秒没有新的可见进展/);
+  fakeNow = autoStart + 2300;
+  await engine.tick();
+  assert.equal(autoAgent.steers.length, 2, '超过硬阈值发送卡住提醒');
+  assert.match(text(autoAgent.steers[1]), /系统将尝试中止当前卡住的步骤并唤醒你继续/);
+  assert.equal(autoAgent.cancels.length, 0, '冷却时间未到不立即取消');
+  fakeNow = autoStart + 4000;
+  await engine.tick();
+  assert.equal(autoAgent.cancels.length, 1, '冷却后可自动取消当前步骤');
+  assert.equal(autoAgent.follows.length, 1, '取消后发送恢复通知');
+  assert.match(text(autoAgent.follows[0]), /已被系统中止/);
+  assert.match(text(autoAgent.follows[0]), /【必须执行 · 硬性要求】/);
+  assert.equal(engine.getStateForTests('progress-5').recoveries, 1);
+  fakeNow = autoStart + 6100;
+  await engine.tick();
+  fakeNow = autoStart + 7800;
+  await engine.tick();
+  assert.equal(autoAgent.cancels.length, 1, '每个用户轮次最多恢复一次');
+} finally {
+  Date.now = realNow;
+}
+
+// 汇报守门：通知后没有可见汇报就调用普通工具时，只拦截一次
+store.updateSettings({
+  everySteps: 1, everyTools: 0, todoEvery: 0, silentSeconds: 0, hardSeconds: 0,
+  autoRecover: false, minIntervalSeconds: 0, guardReport: true,
+});
+const streamHooks = hooks.get('agent/assistant-stream') || [];
+assert.equal(streamHooks.length, 1, 'assistant stream listener registered');
+const stream = (agent, frame) => {
+  for (const handler of streamHooks) handler({ agent, frame });
+};
+const startFrame = (attemptId) => ({ type: 'start', attemptId, revision: 0, turn: 1, step: 1 });
+const textChunk = (attemptId, chunkText) => ({
+  type: 'chunk', attemptId, revision: 0, index: 0, time: 0,
+  chunk: { type: 'text-delta', index: 0, text: chunkText },
+});
+const reasoningChunk = (attemptId, chunkText) => ({
+  type: 'chunk', attemptId, revision: 0, index: 0, time: 0,
+  chunk: { type: 'reasoning-delta', index: 0, text: chunkText },
+});
+const endFrame = (attemptId) => ({
+  type: 'end', attemptId, revision: 0, index: 0,
+  outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 },
+});
+const allowNext = nextFor({ kind: 'allow' });
+const enterNext = nextFor({ kind: 'enter', messages: [] });
+
+let guardAgent = makeAgent('guard-1');
+let guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1, '守门测试的通知已注入');
+stream(guardAgent, startFrame('a1'));
+let guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g1', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'deny');
+assert.match(guardDecision.reason, /先汇报，后行动/);
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g2', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'allow', '每次通知最多拦截一次');
+
+guardAgent = makeAgent('guard-2');
+guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1);
+stream(guardAgent, startFrame('a2'));
+stream(guardAgent, reasoningChunk('a2', '这是很长的推理内容，但只出现在思考里，不能算作对用户的可见汇报'));
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g3', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'deny', '推理内容不算可见汇报');
+
+guardAgent = makeAgent('guard-3');
+guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1);
+stream(guardAgent, startFrame('a3'));
+stream(guardAgent, textChunk('a3', '正在检查两个插件的差异。'));
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g4', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'allow', '先输出可见汇报后允许工具');
+
+guardAgent = makeAgent('guard-4');
+guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1);
+stream(guardAgent, startFrame('a4'));
+stream(guardAgent, textChunk('a4', '收到'));
+stream(guardAgent, endFrame('a4'));
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g5', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'deny', '“收到”这类空话不算汇报');
+
+guardAgent = makeAgent('guard-5');
+guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1);
+stream(guardAgent, startFrame('a5'));
+assert.equal((await preExecute({ agent: guardAgent, name: 'ask_user_question', callId: 'g6' }, allowNext)).kind, 'allow');
+assert.equal((await preExecute({ agent: guardAgent, name: 'request_participation', callId: 'g6b' }, allowNext)).kind, 'allow');
+assert.equal((await preExecute({ agent: guardAgent, name: 'read', callId: 'g6c', parent: { token: 'nested' }, arguments: '{}' }, allowNext)).kind, 'allow');
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g6d', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'deny', '豁免工具与嵌套调用不消耗拦截机会');
+
+store.updateSettings({ guardReport: false });
+guardAgent = makeAgent('guard-6');
+guardPre = await preStep({ agent: guardAgent, turn: 1, messages: [] }, enterNext);
+assert.equal(guardPre.messages.length, 1);
+stream(guardAgent, startFrame('a6'));
+guardDecision = await preExecute({ agent: guardAgent, name: 'read', callId: 'g7', arguments: '{}' }, allowNext);
+assert.equal(guardDecision.kind, 'allow', '关闭 guardReport 后不拦截');
+store.updateSettings({ guardReport: true });
 
 // 待参与协议：选择式、批改式和 API 提交
 const paAgent = makeAgent('session-1', 'idle');

@@ -628,6 +628,7 @@ window.__ModuleLoader__.load({
         next.workflowOn = settings?.workflowOn !== false;
         next.autoRecover = settings?.autoRecover === true;
         next.autoOpen = settings?.autoOpen !== false;
+        next.guardReport = settings?.guardReport !== false;
         return next;
       });
       const [busy, setBusy] = useState(false);
@@ -647,6 +648,7 @@ window.__ModuleLoader__.load({
         payload.workflowOn = Boolean(draft.workflowOn);
         payload.autoRecover = Boolean(draft.autoRecover);
         payload.autoOpen = Boolean(draft.autoOpen);
+        payload.guardReport = Boolean(draft.guardReport);
         setBusy(true);
         setError('');
         try {
@@ -699,9 +701,11 @@ window.__ModuleLoader__.load({
         h('div', { className: 'pa-settings-checks' },
           h('div', { className: 'pa-field-name' }, '行为开关'),
           h('label', { className: 'pa-check' }, h('input', { className: 'pa-switch', type: 'checkbox', role: 'switch', checked: draft.workflowOn, disabled: busy, onChange: (event) => bool('workflowOn', event) }), h('span', null, 'workflow 切换阶段时汇报')),
+          h('label', { className: 'pa-check' }, h('input', { className: 'pa-switch', type: 'checkbox', role: 'switch', checked: draft.guardReport, disabled: busy, onChange: (event) => bool('guardReport', event) }), h('span', null, '汇报守门：未先输出可见汇报就调用工具时，拦截一次普通工具调用并提醒先汇报')),
           h('label', { className: 'pa-check' }, h('input', { className: 'pa-switch', type: 'checkbox', role: 'switch', checked: draft.autoRecover, disabled: busy, onChange: (event) => bool('autoRecover', event) }), h('span', null, '长时间无进展时自动中止当前步骤并唤醒（可能中止正在执行的工具）')),
           h('label', { className: 'pa-check' }, h('input', { className: 'pa-switch', type: 'checkbox', role: 'switch', checked: draft.autoOpen, disabled: busy, onChange: (event) => bool('autoOpen', event) }), h('span', null, '出现新的阻塞项时自动展开右侧栏'))),
         h('div', { className: 'pa-settings-notes' },
+          h('div', null, '“汇报守门”只在模型收到进度通知后的新回复里检查：若它尚未向用户输出可见正文（至少 8 个非空白字符）就先调用普通工具，会拦截这一次调用并提示先汇报；原生提问和待参与登记不受影响，且不会连续拦截。'),
           h('div', null, '“无进展触发提醒时间”到了后，先提醒模型简短汇报在等什么、卡在哪里，不会中止任务。'),
           h('div', null, '“无进展强制唤醒时间”到了后，会判定可能卡住并发出卡住提醒；只有在下方开启“长时间无进展时自动中止当前步骤并唤醒”时，才会随后尝试中止当前步骤并唤醒模型继续，默认只提醒、不中止。'),
           h('div', null, '两项都从上次有新进展开始计时；等待你回答或审批时不算，自动唤醒每个用户轮次最多 1 次。一般建议把触发提醒时间设得比强制唤醒时间短。')),
