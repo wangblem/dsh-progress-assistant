@@ -121,7 +121,7 @@ npm run validate
 - **仅顶层 Agent**：进度脉搏和 `request_participation` 都以顶层主会话为范围，不汇总子 Agent。
 - **`autoRecover` 是实验性功能**：默认关闭；实际取消/唤醒路径未做真实模型端到端验证。如需开启，应先确保当前任务允许中止正在执行的工具。
 - **答复唤醒范围**：宿主自检覆盖了运行中走 `steer`、空闲走 `followup` 的调用；通过真实界面提交后模型下一轮回复尚未做自动化端到端验证。
-- **与右侧栏其他插件可能互相切换**：若同时使用 `session-output-display`（原名 `dsh-deliverables-dock`），点击交付物会在右侧栏打开文件，而新的阻塞项可能因 `autoOpen` 切回「待参与」；不需要自动打断时可将 `autoOpen` 关掉。
+- **与右侧栏其他插件可能互相切换**：若同时使用 `dsh-session-output-display`（曾用名 `session-output-display`、`dsh-deliverables-dock`），点击交付物会在右侧栏打开文件，而新的阻塞项可能因 `autoOpen` 切回「待参与」；不需要自动打断时可将 `autoOpen` 关掉。
 - 界面文案目前为中文；不同 DSH 版本的右侧栏 API 变化可能需要适配，当前声明支持 `>=0.3.0-rc.5 <0.5.0-0`。
 
 ## 验证
